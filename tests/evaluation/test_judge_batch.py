@@ -78,3 +78,20 @@ def test_unsampled_candidate_is_not_judged():
     store = _archived_cycle()
     judge = FakeLlm([VETO] * 20, model="giudice-esterno")
     assert run_judge_batch(store, judge, _cfg(pct=0)) == 0 and judge.calls == []
+
+
+def test_judge_settings_come_from_a_separate_file_outside_the_daemon_config(tmp_path, monkeypatch):
+    # Le righe del giudice nel .env cambierebbero il config_hash del demone e aprirebbero una nuova serie (§7):
+    # stanno in .env.judge, che legge solo il lotto del giudice
+    from pathlib import Path
+
+    from evaluation.judge_batch import JUDGE_ENV_FILE, load_judge_settings
+    monkeypatch.delenv("REMOTE_JUDGE_MODEL", raising=False)
+    (tmp_path / ".env").write_text("SYMBOLS=EURUSD\n", encoding="utf-8")
+    (tmp_path / JUDGE_ENV_FILE).write_text(
+        "REMOTE_JUDGE_BASE_URL=https://example.invalid/v1\nREMOTE_JUDGE_MODEL=m\nREMOTE_JUDGE_API_KEY=k\n",
+        encoding="utf-8")
+    cfg = load_judge_settings(tmp_path)
+    assert cfg.symbols == ("EURUSD",) and cfg.remote_judge_model == "m"
+    assert Settings(_env_file=tmp_path / ".env").remote_judge_model is None  # il demone legge solo .env
+    assert JUDGE_ENV_FILE in Path(".gitignore").read_text(encoding="utf-8").split()
