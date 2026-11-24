@@ -1,6 +1,6 @@
 """Lotto offline del revisore giudice (P5.08, D-012, D-018), lanciato a mano perché l'API esterna costa:
 
-    python -m evaluation.judge_batch            (richiede REMOTE_JUDGE_BASE_URL, _MODEL, _API_KEY nel .env)
+    python -m evaluation.judge_batch            (richiede REMOTE_JUDGE_BASE_URL, _MODEL, _API_KEY in .env.judge)
 
 Per ogni ciclo del campione (20% con seme, REMOTE_JUDGE_SAMPLE_PCT) con un candidato della variante di produzione
 senza veto: 3 ripetizioni dello stesso prompt (stabilità), ordine dei pareri invertito (bias di posizione), ruoli
@@ -10,6 +10,7 @@ ripetizioni valide. Se nessuna è valida il ciclo resta in coda per il lotto suc
 import hashlib
 import json
 import logging
+from pathlib import Path
 from typing import Optional, cast
 
 from app.config import Settings
@@ -20,6 +21,12 @@ from ports import JudgeInput, Llm, SignalStore, call_validated
 
 log = logging.getLogger(__name__)
 REPEATS, SEED = 3, 20261123
+# Fuori dal .env: il demone non lo legge, quindi il suo config_hash e la serie in corso non cambiano (§7)
+JUDGE_ENV_FILE = ".env.judge"
+
+
+def load_judge_settings(root: Path = Path(".")) -> Settings:
+    return Settings(_env_file=(root / ".env", root / JUDGE_ENV_FILE))  # type: ignore[call-arg]
 TECH = ("momentum", "rsi_dev", "macd_hist_atr")
 
 
@@ -71,9 +78,10 @@ def main() -> int:  # pragma: no cover - chiama un'API esterna a pagamento
     from adapters.llm_openai import OpenAiLlm, build_client
     from adapters.sqlite_store import SqliteStore
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
-    cfg = Settings()
+    cfg = load_judge_settings()
     if not (cfg.remote_judge_base_url and cfg.remote_judge_model and cfg.remote_judge_api_key):
-        log.error("giudice esterno non configurato: REMOTE_JUDGE_BASE_URL, REMOTE_JUDGE_MODEL, REMOTE_JUDGE_API_KEY")
+        log.error("giudice esterno non configurato: REMOTE_JUDGE_BASE_URL, REMOTE_JUDGE_MODEL, REMOTE_JUDGE_API_KEY "
+                  "in %s", JUDGE_ENV_FILE)
         return 1
     key = cfg.remote_judge_api_key.get_secret_value()
     client = build_client(base_url=cfg.remote_judge_base_url, api_key=key, timeout_s=cfg.llm_timeout_seconds)

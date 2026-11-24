@@ -1,4 +1,5 @@
 .env
+.env.judge
 .venv/
 __pycache__/
 *.pyc
