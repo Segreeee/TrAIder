@@ -200,11 +200,13 @@ class FakeStore:
             raise ValueError(f"veto_shadow del ciclo {cycle_id} già scritto")
         self.veto_shadow[cycle_id] = veto
 
-    def open_sim_positions(self):
+    def open_sim_positions(self, since=None):
         out = []
         for cid, fill, lots, _ in self.executions:
             if fill.mode == "sim" and fill.accepted and cid not in self.outcomes:
                 c = self.candidates[cid][1].candidate
+                if since is not None and c.candle_close_utc < since:
+                    continue
                 out.append(Position(c.symbol, c.direction, lots, fill.fill_price, c.sl, c.tp, fill.ticket))
         return out
 

@@ -234,8 +234,9 @@ class SignalStore(Protocol):
         """Veto in ombra su tutti i candidati del ciclo, una sola volta (ValueError se già scritto)."""
         ...
 
-    def open_sim_positions(self) -> list[Position]:
-        """Posizioni del broker simulato: esecuzioni 'sim' accettate senza esito virtuale (D-016)."""
+    def open_sim_positions(self, since: Optional[datetime] = None) -> list[Position]:
+        """Posizioni del broker simulato: esecuzioni 'sim' accettate senza esito virtuale (D-016);
+        con `since`, solo dei cicli con chiusura da quell'istante (T-012)."""
         ...
 
     def open_broker_trades(self) -> list[tuple[int, CandidateRecord, int, float, float]]:

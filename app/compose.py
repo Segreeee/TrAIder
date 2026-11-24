@@ -7,7 +7,7 @@ costruttore lo ricontrolla comunque. Il modulo MetaTrader5 arriva da fuori (main
 import json
 import logging
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -20,11 +20,13 @@ from adapters.null_news import NullNews, StaticNews
 from adapters.sim_broker import SimBroker
 from adapters.sqlite_store import SqliteStore
 from app.config import Settings
-from app.resolve import reconcile_broker, resolve_pending
+from app.resolve import M15, reconcile_broker, resolve_pending
 from app.run_once import Ports, broker_from_settings, run_once
 from report.dashboard import write_dashboard
 
 log = logging.getLogger(__name__)
+# T-012: orizzonte in barre ≠ tempo di calendario (weekend, festivi); oltre questo margine la posizione è persa
+STALE_MARGIN = timedelta(days=4)
 
 
 def mt5_init_kwargs(cfg: Settings) -> dict:
@@ -77,7 +79,8 @@ def build_ports(cfg: Settings, mt5, digest_of: Optional[Callable[[str], str]] = 
         make_live=lambda: Mt5Broker(mt5, magic=cfg.magic_number, live_allowed=True, clock=clock),
         make_sim=lambda: SimBroker(quote=market.tick, equity=cfg.account_balance,
                                    commission_eur_per_lot=cfg.commission_eur_per_lot or 0.0,
-                                   open_positions=store.open_sim_positions),  # D-016
+                                   open_positions=lambda: store.open_sim_positions(  # D-016, T-012
+                                       since=clock() - M15 * cfg.horizon_bars - STALE_MARGIN)),
     )
     log.info("composizione: broker %s, notizie %s, archivio %s",
              type(broker).__name__, cfg.news_provider, cfg.db_path)

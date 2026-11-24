@@ -118,12 +118,14 @@ class SqliteStore:
         if cur.rowcount == 0:
             raise ValueError(f"archivio: nessun candidato nel ciclo {cycle_id}")
 
-    def open_sim_positions(self) -> list[Position]:
+    def open_sim_positions(self, since: Optional[datetime] = None) -> list[Position]:
         rows = self.conn.execute(
             "SELECT y.symbol, k.direction, e.lots, e.fill_price, k.sl, k.tp, e.ticket FROM executions e"
             " JOIN candidates k USING (candidate_id) JOIN cycles y USING (cycle_id)"
             " WHERE e.mode = 'sim' AND e.accepted = 1"
-            " AND e.candidate_id NOT IN (SELECT candidate_id FROM outcomes) ORDER BY e.candidate_id").fetchall()
+            " AND e.candidate_id NOT IN (SELECT candidate_id FROM outcomes)"
+            " AND (? IS NULL OR y.candle_close_utc >= ?) ORDER BY e.candidate_id",
+            (_iso(since) if since else None,) * 2).fetchall()
         return [Position(s, Direction(d), lots, price, sl, tp, ticket) for s, d, lots, price, sl, tp, ticket in rows]
 
     def open_broker_trades(self) -> list[tuple[int, CandidateRecord, int, float, float]]:
