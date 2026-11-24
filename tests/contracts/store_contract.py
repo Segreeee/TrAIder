@@ -126,6 +126,17 @@ def check_open_sim_positions(make_store):
     assert store.open_sim_positions() == []
 
 
+def check_open_sim_positions_since(make_store):
+    # T-012: una posizione mai risolta (demone fermo, barre mancanti) non resta aperta per sempre:
+    # con `since` contano solo i cicli con chiusura da quell'istante
+    store = make_store()
+    sim = store.record_candidate(store.begin_cycle("EURUSD", CLOSE), _record("v1"))
+    store.record_execution(sim, Fill("sim", True, 1.10008, 0.00008, 1), lots=0.1)
+    assert len(store.open_sim_positions(since=CLOSE)) == 1
+    assert store.open_sim_positions(since=CLOSE + timedelta(minutes=15)) == []
+    assert len(store.open_sim_positions()) == 1
+
+
 def check_judge_queue_and_veto_once(make_store):
     # P5.08: coda del giudice per la variante scelta, con input, motivazioni valide e veto scritto una volta
     from app.extractors import AnalystView
@@ -150,4 +161,5 @@ def check_judge_queue_and_veto_once(make_store):
 ALL = [check_finish_cycle_once, check_resolved_history_per_variant, check_begin_cycle_idempotent,
        check_candidate_unique_per_variant, check_outcome_recorded_once, check_pending_excludes_resolved,
        check_llm_call_and_execution_are_kept, check_pending_roundtrip_keeps_the_record,
-       check_broker_outcome_beside_virtual, check_open_sim_positions, check_judge_queue_and_veto_once]
+       check_broker_outcome_beside_virtual, check_open_sim_positions, check_open_sim_positions_since,
+       check_judge_queue_and_veto_once]

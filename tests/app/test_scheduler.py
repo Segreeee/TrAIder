@@ -195,7 +195,22 @@ def test_sim_broker_reads_positions_from_the_archive(tmp_path):
     # R4 / D-016: nel demone il broker simulato legge le posizioni aperte dall'archivio composto
     ports = _build(tmp_path)
     assert ports.broker.positions() == ports.store.open_sim_positions() == []
-    assert ports.broker._open_positions == ports.store.open_sim_positions
+    # T-012: confronto per comportamento invece che per identità del metodo (il broker ora riceve un limite d'età)
+
+
+def test_sim_broker_ignores_positions_older_than_the_horizon_plus_margin(tmp_path):
+    # T-012: una posizione simulata mai risolta smette di bloccare il simbolo dopo orizzonte + 4 giorni
+    from ports import Fill
+    from tests.contracts.store_contract import _record
+    cfg = Settings(_env_file=None, db_path=str(tmp_path / "t.db"), horizon_bars=96)
+    now = T0
+    ports = build_ports(cfg, FakeMt5(now), digest_of=lambda m: m, clock=lambda: now)
+    for close in (now - timedelta(days=5, minutes=15), now - timedelta(days=4, minutes=45)):
+        cid = ports.store.record_candidate(ports.store.begin_cycle("EURUSD", close), _record("v1"))
+        ports.store.record_execution(cid, Fill("sim", True, 1.1, 0.00008, 1), lots=0.1)
+    (pos,) = ports.broker.positions()  # 24 h di orizzonte + 4 giorni: resta solo la seconda
+    assert pos.symbol == "EURUSD"
+    assert len(ports.store.open_sim_positions()) == 2  # in archivio restano entrambe, senza esito
 
 
 class _FakeMt5Module:

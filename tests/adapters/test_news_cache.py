@@ -76,3 +76,14 @@ def test_cache_is_per_symbol_and_respects_limit():
         cache.latest("EURUSD", 2)
         feed.now += timedelta(minutes=15)
     assert len(cache.latest("EURUSD", 2)) == 2 and cache.latest("GBPUSD", 2) == []
+
+
+def test_mock_news_do_not_pile_up_in_the_cache():
+    # T-013: StaticNews ricalcolava published_at a ogni lettura e la cache ne salvava copie nuove
+    from adapters.null_news import StaticNews
+    clock = {"t": T0}
+    cache = CachedNews(StaticNews(clock=lambda: clock["t"]))
+    for minutes in (0, 15, 30, 45):
+        clock["t"] = T0 + timedelta(minutes=minutes)
+        cache.latest("EURUSD", 100)
+    assert len(cache.latest("EURUSD", 100)) == 2
