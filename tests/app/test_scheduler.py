@@ -277,3 +277,19 @@ def test_cycle_triggers_dashboard_generation(monkeypatch, caplog):
                        clock=lambda: T0)(T0)
     assert calls == [("data/traider.db", "D:/sync/dashboard.html", "v7-completo", T0)]
     assert "cartella sincronizzata" in caplog.text
+
+
+def test_cycle_skips_virtual_resolution_in_the_forex_weekend(monkeypatch):
+    # T-015: di domenica, dopo un riavvio, la risoluzione falliva con un traceback a ogni candela;
+    # nel weekend non arrivano barre nuove, quindi non c'è nulla da risolvere
+    import app.compose as compose
+    from types import SimpleNamespace
+    seen = []
+    monkeypatch.setattr(compose, "run_once", lambda *a, **k: None)
+    monkeypatch.setattr(compose, "resolve_pending", lambda *a, **k: seen.append(1))
+    monkeypatch.setattr(compose, "reconcile_broker", lambda *a: 0)
+    sunday = datetime(2026, 11, 29, 16, 30, tzinfo=timezone.utc)
+    cfg = Settings(_env_file=None, symbols="EURUSD")
+    compose.make_cycle(cfg, ports=SimpleNamespace(store=None, market=None, broker=None), code_version="x",
+                       clock=lambda: sunday)(sunday)
+    assert seen == []
