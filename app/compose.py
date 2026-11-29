@@ -22,6 +22,7 @@ from adapters.sqlite_store import SqliteStore
 from app.config import Settings
 from app.resolve import M15, reconcile_broker, resolve_pending
 from app.run_once import Ports, broker_from_settings, run_once
+from domain.clock import fx_closed
 from report.dashboard import write_dashboard
 
 log = logging.getLogger(__name__)
@@ -96,7 +97,8 @@ def make_cycle(cfg: Settings, ports: Ports, code_version: str,
         for symbol in cfg.symbols:
             run_once(symbol, candle_close, ports, cfg, code_version)
         try:
-            resolve_pending(ports.store, ports.market, clock(), horizon=cfg.horizon_bars)
+            if not fx_closed(clock()):  # T-015: nel weekend nessuna barra nuova, e dopo un riavvio l'offset è ignoto
+                resolve_pending(ports.store, ports.market, clock(), horizon=cfg.horizon_bars)
         except Exception:  # si riprova alla candela successiva: gli esiti non scadono
             log.exception("risoluzione virtuale fallita")
         try:
