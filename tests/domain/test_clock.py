@@ -62,3 +62,13 @@ def test_ny_close_offset_follows_us_dst():
     assert ny_close_offset_hours(datetime(2027, 3, 13, 12, tzinfo=utc)) == 2
     assert ny_close_offset_hours(datetime(2027, 3, 15, 12, tzinfo=utc)) == 3   # dopo il 14 marzo 2027
     assert ny_close_offset_hours(datetime(2026, 7, 1, 12, tzinfo=utc)) == 3
+
+
+@pytest.mark.parametrize("ny, closed", [
+    ((2026, 11, 27, 16, 59), False), ((2026, 11, 27, 17, 0), True),   # venerdì: chiude alle 17:00 di New York
+    ((2026, 11, 28, 12, 0), True),                                    # sabato
+    ((2026, 11, 29, 16, 59), True), ((2026, 11, 29, 17, 0), False),   # domenica: riapre alle 17:00
+    ((2026, 7, 5, 17, 0), False), ((2026, 11, 30, 3, 0), False)])     # con e senza ora legale; lunedì
+def test_fx_closed_follows_new_york_weekend(ny, closed):
+    from domain.clock import NEW_YORK, fx_closed
+    assert fx_closed(datetime(*ny, tzinfo=NEW_YORK).astimezone(timezone.utc)) is closed

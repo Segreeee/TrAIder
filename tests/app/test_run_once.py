@@ -285,3 +285,11 @@ def test_closed_market_skips_without_archiving(caplog):
     report = run_once("EURUSD", CLOSE + timedelta(hours=2), ports, _cfg())  # ultima barra di 2 ore prima
     assert report.status == "skipped" and ports.store.cycles == {} and ports.technical.calls == []
     assert any("mercato chiuso" in m for m in _messages(caplog))
+
+
+def test_weekend_skips_even_when_market_data_cannot_be_read():
+    # 2026-11-29: demone riavviato di domenica, offset del server ancora ignoto -> la lettura fallisce e ogni
+    # candela diventava un ciclo in errore. Nel weekend del forex si salta senza leggere né archiviare.
+    ports = _ports(market=TableMarket(fail=True))
+    sunday = datetime(2026, 11, 29, 16, 0, tzinfo=timezone.utc)  # 11:00 a New York
+    assert run_once("EURUSD", sunday, ports, _cfg()).status == "skipped" and ports.store.cycles == {}

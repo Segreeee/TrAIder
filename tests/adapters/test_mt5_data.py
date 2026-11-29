@@ -232,3 +232,33 @@ def test_closed_market_does_not_wait():
     mt5.market_open = False                # poi il weekend: barre vecchie di giorni, nessuna attesa
     data.closed_bars("EURUSD", "M15", 3)
     assert sleeps == []
+
+
+class _DroppedMt5(FakeMt5):
+    """Terminale che ha perso la connessione: symbol_select fallisce finché non ci si ricollega."""
+
+    def __init__(self, now, reconnects=True):
+        super().__init__(now)
+        self.connected, self.reconnects, self.shutdowns = False, reconnects, 0
+
+    def symbol_select(self, symbol, enable):
+        return self.connected
+
+    def shutdown(self):
+        self.shutdowns += 1
+
+
+def test_lost_connection_is_restored_once_before_failing():
+    # 2026-11-26: il terminale ha perso la connessione e il demone ha archiviato errori per tre giorni
+    mt5 = _DroppedMt5(NOW)
+
+    def reconnect():
+        mt5.connected = mt5.reconnects
+        return mt5.reconnects
+    data = Mt5Data(mt5, clock=lambda: NOW, sleep=lambda s: None, reconnect=reconnect)
+    assert len(data.closed_bars("EURUSD", "M15", 5)) == 5 and mt5.shutdowns == 1
+
+    down = _DroppedMt5(NOW, reconnects=False)
+    data = Mt5Data(down, clock=lambda: NOW, sleep=lambda s: None, reconnect=lambda: False)
+    with pytest.raises(RuntimeError, match="simbolo non disponibile"):
+        data.closed_bars("EURUSD", "M15", 5)
