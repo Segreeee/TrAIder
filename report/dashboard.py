@@ -9,7 +9,7 @@ from html import escape
 from pathlib import Path
 from string import Template
 
-from domain.clock import NEW_YORK
+from domain.clock import fx_closed
 from evaluation.report import PRIMARY
 from report.viewmodel import load_archive, viewmodel
 
@@ -38,12 +38,6 @@ def _signed(x: float) -> str:
     return f"{x:+.2f}".replace("-", "−")
 
 
-def _fx_closed(t: datetime) -> bool:
-    """Forex chiuso dal venerdì alle 17:00 alla domenica alle 17:00 di New York (vale anche con l'ora legale)."""
-    ny = t.astimezone(NEW_YORK)
-    return ny.weekday() == 5 or (ny.weekday() == 4 and ny.hour >= 17) or (ny.weekday() == 6 and ny.hour < 17)
-
-
 def _meter(label: str, value: int, target: int) -> str:
     pct = min(100.0, 100.0 * value / target) if target else 0.0
     return (f'<div class="meter"><div class="meter-label"><span>{label}</span><span>{value} su {target}</span></div>'
@@ -62,7 +56,7 @@ def _hero(vm: dict, now: datetime) -> str:
         status = '<p class="alert">Nessun ciclo nell\'archivio.</p>'
     else:
         age = now - datetime.fromisoformat(vm["last_cycle"])
-        if _fx_closed(now) or _fx_closed(now - STALE_AFTER):
+        if fx_closed(now) or fx_closed(now - STALE_AFTER):
             status = (f'<p class="muted small">Mercato chiuso: il demone salta le candele fino alla riapertura '
                       f'(domenica, 17:00 di New York). Ultima candela elaborata: {_t(vm["last_cycle"])} UTC.</p>')
         elif age > STALE_AFTER:

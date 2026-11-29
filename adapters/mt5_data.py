@@ -21,8 +21,8 @@ BAR_WAIT_S, BAR_TRIES = 1.0, 10       # attesa della barra nuova quando il primo
 
 class Mt5Data:
     def __init__(self, mt5, clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
-                 sleep: Callable[[float], None] = time.sleep):
-        self._mt5, self._clock, self._sleep = mt5, clock, sleep
+                 sleep: Callable[[float], None] = time.sleep, reconnect: Optional[Callable[[], bool]] = None):
+        self._mt5, self._clock, self._sleep, self._reconnect = mt5, clock, sleep, reconnect
         self._offset: Optional[int] = None
         self._rule_warned = False
 
@@ -39,11 +39,22 @@ class Mt5Data:
             raise RuntimeError("offset del server MT5 sconosciuto: mercato chiuso e nessun valore precedente")
         return self._offset
 
+    def _select(self, symbol: str) -> None:
+        """symbol_select fallisce per tutti i simboli quando il terminale perde la connessione (T-015):
+        una riconnessione, poi l'errore."""
+        if self._mt5.symbol_select(symbol, True):
+            return
+        if self._reconnect is not None:
+            log.warning("%s non disponibile (%s): riconnessione a MT5", symbol, self._mt5.last_error())
+            self._mt5.shutdown()
+            if self._reconnect() and self._mt5.symbol_select(symbol, True):
+                return
+        raise RuntimeError(f"simbolo non disponibile: {symbol}")
+
     def closed_bars(self, symbol: str, timeframe: str, count: int) -> pd.DataFrame:
         if timeframe.upper() not in _TIMEFRAMES:
             raise ValueError(f"timeframe non supportato: {timeframe}")
-        if not self._mt5.symbol_select(symbol, True):
-            raise RuntimeError(f"simbolo non disponibile: {symbol}")
+        self._select(symbol)
         df = self._read(symbol, timeframe.upper(), count)
         # Indietro di una sola barra: il primo tick della barra nuova non è ancora arrivato (pochi secondi dopo
         # la chiusura, rollover). Si attende un poco; più indietro di così è mercato chiuso e non si aspetta.
@@ -90,8 +101,7 @@ class Mt5Data:
 
     def tick(self, symbol: str) -> tuple[float, float]:
         # Un simbolo fuori dal Market Watch (es. EURCAD per il pip di USDCAD) non ha tick finché non è selezionato.
-        if not self._mt5.symbol_select(symbol, True):
-            raise RuntimeError(f"simbolo non disponibile: {symbol}")
+        self._select(symbol)
         t = self._mt5.symbol_info_tick(symbol)
         # Appena selezionato, il simbolo può avere bid/ask a 0 finché non arriva la prima quotazione.
         for _ in range(QUOTE_TRIES):

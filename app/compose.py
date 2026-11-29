@@ -66,7 +66,7 @@ def _news(cfg: Settings):
 def build_ports(cfg: Settings, mt5, digest_of: Optional[Callable[[str], str]] = None,
                 clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc)) -> Ports:
     digest_of = digest_of or (lambda model: ollama_digest(cfg.ollama_base_url, model))
-    market = Mt5Data(mt5, clock)
+    market = Mt5Data(mt5, clock, reconnect=lambda: bool(mt5.initialize(**mt5_init_kwargs(cfg))))  # T-015
     client = build_client(base_url=cfg.ollama_base_url, api_key="ollama", timeout_s=cfg.llm_timeout_seconds)
 
     def llm(model: str) -> OpenAiLlm:

@@ -19,6 +19,7 @@ from app.extractors import AnalystView, feature_from_result
 from app.features import add_indicators
 from app.prompts import MACRO_PROMPT_VERSION, TECHNICAL_PROMPT_VERSION, build_macro_prompt, build_technical_prompt
 from app.variants import VARIANTS, available, estimate
+from domain.clock import fx_closed
 from domain.costs import cost_pips
 from domain.exposure import daily_loss_limit_reached
 from domain.news import visible_news
@@ -167,7 +168,10 @@ def run_once(symbol: str, candle_close: datetime, ports: Ports, cfg: Settings, c
 
 def _market_closed(symbol: str, candle_close: datetime, ports: Ports, cfg: Settings) -> bool:
     """Ultima barra chiusa indietro di più di una candela: weekend o festività, non un ritardo. Un errore di lettura
-    qui non decide nulla: lo archivia il ciclo vero e proprio."""
+    qui non decide nulla: lo archivia il ciclo vero e proprio. Nel weekend del forex non si legge nemmeno:
+    dopo un riavvio di domenica l'offset del server è ignoto e la lettura fallirebbe (T-015)."""
+    if fx_closed(candle_close):
+        return True
     try:
         last = ports.market.closed_bars(symbol, cfg.timeframe, 1)
     except Exception:
