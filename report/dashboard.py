@@ -15,6 +15,7 @@ from report.viewmodel import load_archive, viewmodel
 
 TEMPLATE = Template((Path(__file__).parent / "template.html").read_text(encoding="utf-8"))
 STALE_AFTER = timedelta(minutes=30)  # due candele senza cicli: il demone è fermo
+SLOW_LLM_S, LOW_COVERAGE = 45.0, 0.90  # T-017: normale circa 30 s; il 1/12, con 4 ore lente, media 49 s e 82%
 
 VERDICT = {"non concludente": "Ancora non concludente",
            "gli LLM aggiungono valore": "Gli LLM aggiungono valore",
@@ -46,6 +47,19 @@ def _meter(label: str, value: int, target: int) -> str:
             f'</div></div></div>')
 
 
+def _health_alerts(h: dict | None) -> str:
+    if not h:
+        return ""
+    out = ""
+    if h["llm_mean_s"] is not None and h["llm_mean_s"] > SLOW_LLM_S:
+        out += (f'<p class="alert">LLM lenti nelle ultime 24 ore: {h["llm_mean_s"]:.0f} s in media a chiamata. '
+                f"La GPU è occupata da altri programmi?</p>")
+    if h["expected"] and h["done"] / h["expected"] < LOW_COVERAGE:
+        out += (f'<p class="alert">Copertura bassa nelle ultime 24 ore: {100 * h["done"] / h["expected"]:.0f}% '
+                f"dei cicli attesi.</p>")
+    return out
+
+
 def _hero(vm: dict, now: datetime) -> str:
     verdict = VERDICT.get(vm["verdict"], vm["verdict"])
     if vm["final"]:
@@ -67,7 +81,7 @@ def _hero(vm: dict, now: datetime) -> str:
     p = vm["progress"]
     return (f"<header><h1>{escape(verdict)}</h1>"
             f'<p class="muted">Gli analisti LLM ({PRIMARY}) battono la sola analisi '
-            f"tecnica? {note}</p>{status}"
+            f"tecnica? {note}</p>{status}{_health_alerts(vm['health'])}"
             f'{_meter("Candidati risolti", p["n"], p["n_target"])}'
             f'{_meter("Giorni con dati", p["days"], p["days_target"])}</header>')
 
@@ -230,12 +244,18 @@ def _calibration(vm: dict) -> str:
 
 
 def _coverage(vm: dict) -> str:
-    c = vm["coverage"]
+    c, h = vm["coverage"], vm["health"]
+    last = ""
+    if h:
+        last = f"<div><dt>Cicli nelle ultime 24 ore</dt><dd>{h['done']} su {h['expected']}</dd></div>"
+        if h["llm_mean_s"] is not None:
+            last += (f"<div><dt>Chiamata LLM, media 24 ore</dt><dd>{h['llm_mean_s']:.0f} s</dd></div>"
+                     f"<div><dt>Chiamata LLM, massimo 24 ore</dt><dd>{h['llm_max_s']:.0f} s</dd></div>")
     return ("<section><h2>Copertura</h2><dl>"
             f"<div><dt>Cicli completati</dt><dd>{c['cycles_done']}</dd></div>"
             f"<div><dt>Cicli in errore</dt><dd>{c['cycles_error']}</dd></div>"
             f"<div><dt>Candidati con esito</dt><dd>{c['resolved']}</dd></div>"
-            f"<div><dt>In attesa di esito</dt><dd>{c['pending']}</dd></div></dl></section>")
+            f"<div><dt>In attesa di esito</dt><dd>{c['pending']}</dd></div>{last}</dl></section>")
 
 
 def render(vm: dict, generated_at: datetime) -> str:

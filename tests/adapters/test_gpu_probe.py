@@ -22,7 +22,7 @@ def test_logs_usage_and_process_names_without_paths(caplog):
 
 def test_never_raises_without_nvidia_smi(caplog):
     for exc in (FileNotFoundError("nvidia-smi"), subprocess.TimeoutExpired("nvidia-smi", 5)):
-        def run(cmd, **kw):
+        def run(cmd, exc=exc, **kw):
             raise exc
         log_gpu_usage(run=run)
     assert len(caplog.records) == 2 and all("non disponibile" in r.getMessage() for r in caplog.records)

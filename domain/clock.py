@@ -41,6 +41,6 @@ def ny_close_offset_hours(utc: datetime) -> int:
 
 def fx_closed(t: datetime) -> bool:
     """Forex chiuso dal venerdì alle 17:00 alla domenica alle 17:00 di New York (vale anche con l'ora legale).
-    Le festività non sono incluse: lì decide l'età dell'ultima barra."""
+    Le festività non sono incluse: lì i cicli finiscono in errore, con barre troppo vecchie (T-017)."""
     ny = t.astimezone(NEW_YORK)
     return ny.weekday() == 5 or (ny.weekday() == 4 and ny.hour >= 17) or (ny.weekday() == 6 and ny.hour < 17)

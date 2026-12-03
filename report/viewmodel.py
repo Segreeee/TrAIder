@@ -5,13 +5,18 @@ per valuta, curve di R netto e lordo, confronto tra varianti, calibrazione e cop
 La confidenza dichiarata dagli LLM non esiste nell'archivio e non entra qui.
 """
 import sqlite3
-from dataclasses import dataclass
-from datetime import datetime
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from domain.clock import fx_closed
 from domain.exposure import currency_exposure
 from evaluation.report import FINAL_MIN_CANDIDATES, FINAL_MIN_DAYS, PREREG_START, PRIMARY, analyze, load
 
+M15 = timedelta(minutes=15)
+HEALTH_WINDOW = timedelta(hours=24)
+_LLM = """SELECT y.candle_close_utc, l.latency_ms FROM llm_calls l JOIN cycles y USING (cycle_id)
+          WHERE l.role IN ('tecnico', 'macro') AND y.candle_close_utc >= ?"""
 _POSITIONS = """SELECT y.symbol, k.direction, e.lots, e.fill_price, k.sl, k.tp FROM executions e
                 JOIN candidates k USING (candidate_id) JOIN cycles y USING (cycle_id)
                 WHERE e.mode = 'sim' AND e.accepted = 1 AND y.candle_close_utc >= ?
@@ -23,6 +28,8 @@ class Archive:
     rows: list[dict]
     cycles: list[dict]
     positions: list[dict]
+    llm: list[dict] = field(default_factory=list)  # durata delle chiamate degli analisti
+    n_symbols: int = 0
 
 
 def load_archive(db: Path, since: datetime = PREREG_START) -> Archive:
@@ -32,9 +39,29 @@ def load_archive(db: Path, since: datetime = PREREG_START) -> Archive:
     try:
         conn.row_factory = sqlite3.Row
         positions = [dict(r) for r in conn.execute(_POSITIONS, (since.isoformat(),))]
+        llm = [dict(r) for r in conn.execute(_LLM, (since.isoformat(),))]
+        n_symbols = conn.execute("SELECT COUNT(DISTINCT symbol) FROM cycles WHERE candle_close_utc >= ?",
+                                 (since.isoformat(),)).fetchone()[0]
     finally:
         conn.close()
-    return Archive(rows, cycles, positions)
+    return Archive(rows, cycles, positions, llm, n_symbols)
+
+
+def _health(a: Archive, now: datetime) -> dict:
+    """Ultime 24 ore (T-017): cicli completati sugli attesi a mercato aperto e durata delle chiamate LLM."""
+    start = now - HEALTH_WINDOW
+
+    def recent(rows: list[dict]) -> list[dict]:
+        return [r for r in rows if start < datetime.fromisoformat(r["candle_close_utc"]) <= now]
+    close = datetime.fromtimestamp(now.timestamp() // 900 * 900, timezone.utc)  # ultima candela M15 chiusa
+    candles = 0
+    while close > start:
+        candles += not fx_closed(close - M15)
+        close -= M15
+    latency = [r["latency_ms"] / 1000 for r in recent(a.llm)]
+    return {"expected": candles * a.n_symbols, "done": sum(c["status"] == "done" for c in recent(a.cycles)),
+            "llm_calls": len(latency), "llm_mean_s": sum(latency) / len(latency) if latency else None,
+            "llm_max_s": max(latency, default=None)}
 
 
 def viewmodel(a: Archive, production_variant: str = PRIMARY, last_n: int = 20, now: datetime | None = None) -> dict:
@@ -65,6 +92,7 @@ def viewmodel(a: Archive, production_variant: str = PRIMARY, last_n: int = 20, n
         "curve": curve,
         "variants": variants,
         "calibration": analysis["variants"][production_variant].get("calibration", []),
+        "health": _health(a, now) if now else None,
         "coverage": analysis["coverage"],
         "verdict": analysis["primary"]["verdict"],
         "final": analysis["primary"]["final"],

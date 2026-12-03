@@ -13,6 +13,7 @@ from typing import Callable, Optional
 
 from adapters.finnhub_news import FinnhubNews
 from adapters.news_cache import CachedNews
+from adapters.gpu_probe import log_gpu_usage
 from adapters.llm_openai import OpenAiLlm, build_client
 from adapters.mt5_broker import Mt5Broker
 from adapters.mt5_data import Mt5Data
@@ -71,7 +72,8 @@ def build_ports(cfg: Settings, mt5, digest_of: Optional[Callable[[str], str]] = 
     client = build_client(base_url=cfg.ollama_base_url, api_key="ollama", timeout_s=cfg.llm_timeout_seconds)
 
     def llm(model: str) -> OpenAiLlm:
-        return OpenAiLlm(client, model=model, model_digest=digest_of(model), seed=cfg.llm_seed)
+        return OpenAiLlm(client, model=model, model_digest=digest_of(model), seed=cfg.llm_seed,
+                         on_slow=log_gpu_usage)
 
     Path(cfg.db_path).parent.mkdir(parents=True, exist_ok=True)
     store = SqliteStore(cfg.db_path, clock)
