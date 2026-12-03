@@ -293,3 +293,18 @@ def test_cycle_skips_virtual_resolution_in_the_forex_weekend(monkeypatch):
     compose.make_cycle(cfg, ports=SimpleNamespace(store=None, market=None, broker=None), code_version="x",
                        clock=lambda: sunday)(sunday)
     assert seen == []
+
+
+def test_resolution_runs_after_the_last_friday_candle(monkeypatch):
+    # T-016: il ciclo parte pochi secondi dopo la chiusura delle 17:00 di New York e deve ancora risolvere
+    import app.compose as compose
+    from types import SimpleNamespace
+    seen = []
+    monkeypatch.setattr(compose, "run_once", lambda *a, **k: None)
+    monkeypatch.setattr(compose, "resolve_pending", lambda *a, **k: seen.append(1))
+    monkeypatch.setattr(compose, "reconcile_broker", lambda *a: 0)
+    cfg = Settings(_env_file=None, symbols="EURUSD")
+    for close in (datetime(2026, 12, 4, 22, 0, tzinfo=timezone.utc), datetime(2026, 12, 6, 22, 0, tzinfo=timezone.utc)):
+        compose.make_cycle(cfg, ports=SimpleNamespace(store=None, market=None, broker=None), code_version="x",
+                           clock=lambda c=close: c + timedelta(minutes=6))(close)
+    assert seen == [1]  # venerdì sì, domenica alla riapertura no

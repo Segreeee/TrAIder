@@ -293,3 +293,21 @@ def test_weekend_skips_even_when_market_data_cannot_be_read():
     ports = _ports(market=TableMarket(fail=True))
     sunday = datetime(2026, 11, 29, 16, 0, tzinfo=timezone.utc)  # 11:00 a New York
     assert run_once("EURUSD", sunday, ports, _cfg()).status == "skipped" and ports.store.cycles == {}
+
+
+def test_weekend_boundary_is_judged_on_the_candle_opening():
+    # T-016: la candela che chiude venerdì alle 17:00 di New York è valida; quella che "chiude" domenica alle
+    # 17:00 è tutta a mercato chiuso. Conta l'apertura della candela, non la chiusura.
+    from app.run_once import _market_closed
+
+    class Fresh:
+        def __init__(self, close):
+            self.close = close
+
+        def closed_bars(self, symbol, timeframe, count):
+            return _bars(_trend(1, 0.0, 1.10), 15, self.close - timedelta(minutes=15))
+    for close, closed in ((datetime(2026, 12, 4, 22, 0, tzinfo=timezone.utc), False),
+                          (datetime(2026, 12, 4, 22, 15, tzinfo=timezone.utc), True),
+                          (datetime(2026, 12, 6, 22, 0, tzinfo=timezone.utc), True),
+                          (datetime(2026, 12, 6, 22, 15, tzinfo=timezone.utc), False)):
+        assert _market_closed("EURUSD", close, _ports(market=Fresh(close)), _cfg()) is closed, close
