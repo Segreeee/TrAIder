@@ -8,7 +8,7 @@ la generazione.
 - Python 3.12, venv in `.venv` (Windows). Dipendenze: `requirements.txt` + `requirements-dev.txt`.
 - Test: `.venv\Scripts\python -m pytest`
 - Copertura: `.venv\Scripts\python -m coverage run -m pytest && .venv\Scripts\python -m coverage report`
-- Demone (solo DRY_RUN): `python main.py` · Dashboard: `streamlit run dashboard.py`
+- Demone (solo DRY_RUN): `python main.py` · Dashboard: pagina HTML in `DASHBOARD_PATH` (default `data/dashboard.html`), rigenerata dal demone
 
 ## Workflow (obbligatorio, in ordine)
 1. Leggi PROGRESS.md: fase corrente e prossima azione.

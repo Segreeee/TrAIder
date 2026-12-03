@@ -170,7 +170,7 @@ def _market_closed(symbol: str, candle_close: datetime, ports: Ports, cfg: Setti
     """Ultima barra chiusa indietro di più di una candela: weekend o festività, non un ritardo. Un errore di lettura
     qui non decide nulla: lo archivia il ciclo vero e proprio. Nel weekend del forex non si legge nemmeno:
     dopo un riavvio di domenica l'offset del server è ignoto e la lettura fallirebbe (T-015)."""
-    if fx_closed(candle_close):
+    if fx_closed(candle_close - M15):  # T-016: conta l'apertura, la candela che chiude venerdì alle 17:00 NY è valida
         return True
     try:
         last = ports.market.closed_bars(symbol, cfg.timeframe, 1)
