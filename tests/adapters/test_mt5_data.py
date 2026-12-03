@@ -32,20 +32,44 @@ def test_fetch_skips_forming_candle():
     assert all(start == 1 or count == 1 for start, count in mt5.rate_calls)
 
 
-@pytest.mark.parametrize("offset", [0, 2, 3, -5])
-def test_timestamps_converted_with_offset(offset):
-    df = _data(FakeMt5(NOW, offset_hours=offset)).closed_bars("EURUSD", "M15", 3)
-    # ultima barra chiusa alle 12:07 UTC: apertura 11:45 UTC qualunque sia l'ora del server
+def test_timestamps_converted_to_utc():
+    df = _data(FakeMt5(NOW, offset_hours=2)).closed_bars("EURUSD", "M15", 3)
+    # ultima barra chiusa alle 12:07 UTC: apertura 11:45 UTC
     assert df["timestamp"].iloc[-1].to_pydatetime() == datetime(2026, 3, 2, 11, 45, tzinfo=timezone.utc)
 
 
-def test_offset_recomputed_each_call():
-    # cambio dell'ora legale tra due cicli: lo stesso adattatore si adegua
-    mt5 = FakeMt5(NOW, offset_hours=2)
+@pytest.mark.parametrize("known", [False, True])
+@pytest.mark.parametrize("offset", [0, 1, 3, 5, -5])
+def test_offset_off_the_rule_is_an_error_never_fresh_bars(offset, known):
+    # T-020: una barra ferma da 2 ore esatte dava +0 invece di +2, e i dati vecchi sembravano attuali.
+    # Vale al primo ciclo dopo un avvio (nessun offset noto) e dopo.
+    mt5 = FakeMt5(NOW)
     data = _data(mt5)
-    first = data.closed_bars("EURUSD", "M15", 3)["timestamp"].iloc[-1]
-    mt5.offset = 3
-    assert data.closed_bars("EURUSD", "M15", 3)["timestamp"].iloc[-1] == first
+    if known:
+        data.closed_bars("EURUSD", "M15", 3)
+    mt5.offset = offset
+    with pytest.raises(RuntimeError, match="New York"):
+        data.closed_bars("EURUSD", "M15", 3)
+
+
+def test_terminal_catching_up_is_waited_for():
+    # T-020: il 3/12 la lettura giusta è arrivata un secondo dopo quella con +0
+    sleeps = []
+    mt5 = FakeMt5(NOW, offset_hours=0)
+
+    def sleep(s):
+        sleeps.append(s)
+        mt5.offset = 2
+    df = Mt5Data(mt5, clock=lambda: NOW, sleep=sleep).closed_bars("EURUSD", "M15", 3)
+    assert df["timestamp"].iloc[-1].to_pydatetime() == datetime(2026, 3, 2, 11, 45, tzinfo=timezone.utc)
+    assert len(sleeps) == 1
+
+
+def test_wait_for_the_right_offset_is_bounded():
+    sleeps = []
+    with pytest.raises(RuntimeError, match="New York"):
+        _data(FakeMt5(NOW, offset_hours=0), sleeps).closed_bars("EURUSD", "M15", 3)
+    assert 0 < sum(sleeps) <= 10
 
 
 def test_market_closed_reuses_last_known_offset():
@@ -174,13 +198,6 @@ def test_bars_across_dst_change_keep_true_utc():
     df = Mt5Data(_DstMt5(now), clock=lambda: now, sleep=lambda s: None).closed_bars("EURUSD", "M15", 400)
     expected = pd.date_range(end=datetime(2027, 3, 15, 11, 45, tzinfo=timezone.utc), periods=400, freq="15min")
     assert list(df["timestamp"]) == list(expected)
-
-
-def test_server_not_following_the_rule_keeps_single_offset(caplog):
-    # se l'offset misurato non è quello della regola (server con un altro fuso), resta la conversione di prima
-    df = _data(FakeMt5(NOW, offset_hours=5)).closed_bars("EURUSD", "M15", 3)
-    assert df["timestamp"].iloc[-1].to_pydatetime() == datetime(2026, 3, 2, 11, 45, tzinfo=timezone.utc)
-    assert "New York + 7" in caplog.text
 
 
 class _LateBarMt5(FakeMt5):
