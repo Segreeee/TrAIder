@@ -99,3 +99,20 @@ Regola: nessuna modifica in corsa. Durante la raccolta non cambiano codice di de
   cambia. Invece di analizzare due serie (§7), la raccolta **riparte dalla candela che chiude alle 2026-11-23 22:00 UTC**,
   la prima elaborata dal demone riavviato alle 21:54:45 UTC. I cicli dalle 16:45 alle 21:45 restano in archivio ma
   fuori dall'analisi. La data di fine (2027-03-07), le soglie, le metriche e le regole di decisione non cambiano.
+
+## Emendamenti a raccolta in corso (dopo aver visto i dati)
+
+- **E4 — 2026-12-03 (approvato dall'utente).** Scritto dopo aver visto 1599 candidati risolti in 8 giorni, quindi non
+  ha il valore di una regola fissata prima dei dati. Le soglie e le metriche primarie (§4, §5, §6) non cambiano.
+  - **Riferimento di D-003.** "Baseline + p0" era ambiguo. Si intende `v2-tecnica` (la baseline, il cui offset è
+    logit(p0)): la regola scatta se BSS(v7 rispetto a v2) = 1 − Brier(v7)/Brier(v2) ≤ 0, e si valuta **solo
+    all'analisi finale**. Con i due riferimenti possibili i valori già visti sono: ai primi 100 risolti, contro p0
+    +0.167 e contro v2 −0.009 (contro v2 sarebbe scattata); su tutti i 1599, +0.004 e +0.010. Il BSS contro p0 si
+    riporta comunque accanto.
+  - **D-002** resta com'è, con BSS rispetto a p0 (§4): verificata il 2026-12-03, non scatta. La verifica era dovuta
+    al superamento dei 100 candidati (2026-11-24) ed è stata fatta in ritardo.
+  - **Storico del modello.** Il modello che stima p usa tutti gli esiti in archivio, anche quelli con chiusura prima
+    dell'inizio fissato da E3: 99 esiti di `v7-completo` (circa il 6% dello storico al 2026-12-03), in parte col prompt
+    macro precedente. Restano: toglierli cambierebbe le decisioni e aprirebbe una nuova serie (§7). L'affermazione
+    di E3 "fuori dall'analisi" vale quindi per le metriche, non per l'addestramento del modello. Limite dichiarato,
+    da riportare insieme al risultato finale.
