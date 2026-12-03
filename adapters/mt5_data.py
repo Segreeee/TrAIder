@@ -23,21 +23,27 @@ class Mt5Data:
     def __init__(self, mt5, clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
                  sleep: Callable[[float], None] = time.sleep, reconnect: Optional[Callable[[], bool]] = None):
         self._mt5, self._clock, self._sleep, self._reconnect = mt5, clock, sleep, reconnect
-        self._offset: Optional[int] = None
-        self._rule_warned = False
+        self._rule_verified = False
 
-    def _server_offset(self, symbol: str) -> int:
-        """Ricalcolato a ogni chiamata dalla barra M15 in formazione; se il mercato è chiuso
-        si usa l'ultimo noto, e senza un valore noto non si tira a indovinare."""
-        probe = self._mt5.copy_rates_from_pos(symbol, self._mt5.TIMEFRAME_M15, 0, 1)
-        offset = server_offset_hours(int(probe[0]["time"]), self._clock(), 15) if probe is not None and len(probe) else None
-        if offset is not None:
-            if self._offset is not None and offset != self._offset:
-                log.warning("offset del server MT5 cambiato: %+d -> %+d ore", self._offset, offset)
-            self._offset = offset
-        if self._offset is None:
-            raise RuntimeError("offset del server MT5 sconosciuto: mercato chiuso e nessun valore precedente")
-        return self._offset
+    def _check_offset(self, symbol: str) -> None:
+        """L'ora del server deve seguire la regola "New York + 7" (T-011). Uno scarto diverso vuol dire barre vecchie di
+        ore intere (T-020) o un server cambiato: si attende un poco, poi errore, mai dati datati male. A mercato
+        chiuso non si misura: basta che la regola sia stata verificata prima."""
+        for attempt in range(BAR_TRIES + 1):
+            probe = self._mt5.copy_rates_from_pos(symbol, self._mt5.TIMEFRAME_M15, 0, 1)
+            now = self._clock()
+            offset = server_offset_hours(int(probe[0]["time"]), now, 15) if probe is not None and len(probe) else None
+            if offset is None:
+                if not self._rule_verified:
+                    raise RuntimeError("offset del server MT5 sconosciuto: mercato chiuso e nessun valore precedente")
+                return
+            if offset == ny_close_offset_hours(now):
+                self._rule_verified = True
+                return
+            if attempt < BAR_TRIES:
+                self._sleep(BAR_WAIT_S)
+        raise RuntimeError(f"{symbol}: offset del server MT5 {offset:+d} diverso dalla regola New York + 7 "
+                           f"({ny_close_offset_hours(now):+d}): barre vecchie o fuso del server cambiato")
 
     def _select(self, symbol: str) -> None:
         """symbol_select fallisce per tutti i simboli quando il terminale perde la connessione (T-015):
@@ -74,30 +80,23 @@ class Mt5Data:
         return bool(df["timestamp"].iloc[-1].to_pydatetime() == current_open - 2 * step)
 
     def _read(self, symbol: str, timeframe: str, count: int) -> pd.DataFrame:
-        offset = self._server_offset(symbol)
+        self._check_offset(symbol)
         const = getattr(self._mt5, _TIMEFRAMES[timeframe][0])
         rates = self._mt5.copy_rates_from_pos(symbol, const, 1, count)  # posizione 0 = candela in formazione
         if rates is None or len(rates) == 0:
             raise RuntimeError(f"nessuna candela per {symbol} {timeframe}: {self._mt5.last_error()}")
         df = pd.DataFrame(rates).rename(columns={"tick_volume": "volume"})
-        df["timestamp"] = self._to_utc(df["time"], offset)
+        df["timestamp"] = self._to_utc(df["time"])
         if df["timestamp"].isna().any():  # ora ripetuta o saltata dal server: solo di domenica, mercato chiuso
             log.warning("%s: %d barre in un'ora ambigua del cambio d'ora, scartate", symbol, df["timestamp"].isna().sum())
             df = df[df["timestamp"].notna()].reset_index(drop=True)
         return df[COLUMNS]
 
-    def _to_utc(self, server_epochs: pd.Series, offset: int) -> pd.Series:
-        """T-011: se il server segue la regola "New York + 7" (l'offset misurato adesso coincide con quello della
-        regola), ogni barra si converte con il suo offset, anche a cavallo del cambio d'ora; altrimenti tutte con
-        l'offset di adesso, come prima, e un avviso una volta sola."""
-        if offset == ny_close_offset_hours(self._clock()):
-            ny_local = pd.to_datetime(server_epochs, unit="s") - pd.Timedelta(hours=NY_CLOSE_SHIFT_HOURS)
-            return ny_local.dt.tz_localize(NEW_YORK.key, ambiguous="NaT", nonexistent="NaT").dt.tz_convert("UTC")
-        if not self._rule_warned:
-            log.warning("offset del server %+d diverso dalla regola New York + 7: ogni barra usa l'offset di adesso "
-                        "(barre a cavallo di un cambio d'ora sbagliate di un'ora, T-011)", offset)
-            self._rule_warned = True
-        return pd.to_datetime(server_epochs - offset * 3600, unit="s", utc=True)
+    @staticmethod
+    def _to_utc(server_epochs: pd.Series) -> pd.Series:
+        """T-011: ogni barra si converte con il suo offset, anche a cavallo del cambio d'ora."""
+        ny_local = pd.to_datetime(server_epochs, unit="s") - pd.Timedelta(hours=NY_CLOSE_SHIFT_HOURS)
+        return ny_local.dt.tz_localize(NEW_YORK.key, ambiguous="NaT", nonexistent="NaT").dt.tz_convert("UTC")
 
     def tick(self, symbol: str) -> tuple[float, float]:
         # Un simbolo fuori dal Market Watch (es. EURCAD per il pip di USDCAD) non ha tick finché non è selezionato.
