@@ -1,5 +1,5 @@
 # PROGRESS
-**Stato:** Fase 3 — Implementazione TDD · **Aggiornato:** 2026-12-03 · **Prossima azione:** [UTENTE] revisione del README e apertura della PR ristrutturazione → main (branch pubblicato il 2026-11-24, storia non riscritta per scelta dell'utente). Analisi intermedia a 100 candidati risolti. Test in avanti in corso dalla candela delle 22:00 UTC del 2026-11-23 (E3) (demone avviato dall'Utilità di pianificazione). Fornitore del giudice (Q-001) quando l'utente lo sceglie.
+**Stato:** Fase 3 — Implementazione TDD · **Aggiornato:** 2026-12-03 · **Prossima azione:** [UTENTE] revisione del README e apertura della PR ristrutturazione → main (branch pubblicato il 2026-11-24, storia non riscritta per scelta dell'utente).  Verifiche D-002 e D-003 calcolate (T-018): nessuna scatta contro p0, riferimento di D-003 da chiarire; storico pre-E3 nel modello (T-019); piano per i cicli lenti (T-017). Test in avanti in corso dalla candela delle 22:00 UTC del 2026-11-23 (E3) (demone avviato dall'Utilità di pianificazione). Fornitore del giudice (Q-001) quando l'utente lo sceglie.
 
 ## Piano
 | # | Fase | Obiettivo | Criterio di uscita (verificabile) | Stato |
