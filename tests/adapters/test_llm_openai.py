@@ -1,5 +1,6 @@
 """P3.17: adattatore LLM su client OpenAI-compatibile (Ollama in locale, fornitore remoto a scelta, Q-001).
 Il client è iniettato: nessuna rete nei test."""
+import threading
 from types import SimpleNamespace
 
 import pytest
@@ -76,3 +77,26 @@ def test_api_key_not_in_error_messages():
         llm.complete("s", "u", temperature=0.0)
     assert SECRET not in str(info.value) and "***" in str(info.value)
     assert info.value.__cause__ is None and info.value.__suppress_context__  # niente catena con la chiave
+
+
+def test_slow_call_is_reported_while_still_running():
+    # T-017: la GPU si guarda durante la chiamata lenta; a chiamata finita non direbbe più nulla
+    seen = threading.Event()
+
+    class Slow(FakeClient):
+        def _create(self, **kwargs):
+            assert seen.wait(5), "on_slow non chiamato durante la chiamata"
+            return super()._create(**kwargs)
+    assert _llm(Slow(), on_slow=seen.set, slow_after_s=0.01).complete("s", "u", temperature=0.0).text
+
+
+@pytest.mark.parametrize("error", [None, TimeoutError("tempo scaduto")])
+def test_fast_call_is_not_reported(error):
+    seen = threading.Event()
+    llm = _llm(FakeClient(error=error), on_slow=seen.set, slow_after_s=0.2)
+    if error:
+        with pytest.raises(RuntimeError):
+            llm.complete("s", "u", temperature=0.0)
+    else:
+        llm.complete("s", "u", temperature=0.0)
+    assert not seen.wait(0.4)  # il timer è annullato anche se la chiamata fallisce

@@ -118,3 +118,26 @@ def test_weekend_is_not_a_stopped_daemon(db):  # noqa: F811
     assert "nessun ciclo da" not in html and "Mercato chiuso" in html
     tuesday = datetime(2026, 12, 8, 12, 0, tzinfo=timezone.utc)
     assert "nessun ciclo da" in render({**vm, "last_cycle": "2026-12-08T09:00:00+00:00"}, generated_at=tuesday)
+
+
+def _with_health(path, **health):
+    vm = viewmodel(load_archive(path), production_variant="v7-completo")
+    vm["health"] = {"expected": 576, "done": 576, "llm_calls": 10, "llm_mean_s": 30.0, "llm_max_s": 45.0, **health}
+    return render(vm, generated_at=NOW.replace(hour=12))  # 5 minuti dopo l'ultimo ciclo: demone attivo
+
+
+def test_health_numbers_without_alert_when_all_is_well(db):  # noqa: F811
+    html = _with_health(db)
+    assert "576 su 576" in html and "30 s" in html and "45 s" in html and 'class="alert"' not in html
+
+
+def test_health_alerts_on_slow_llm_and_low_coverage(db):  # noqa: F811
+    slow = _with_health(db, llm_mean_s=290.0)
+    assert slow.count('class="alert"') == 1 and "290 s" in slow
+    low = _with_health(db, done=400)  # 69%
+    assert low.count('class="alert"') == 1 and "69%" in low
+
+
+def test_health_market_closed_or_no_calls(db):  # noqa: F811
+    html = _with_health(db, expected=0, done=0, llm_calls=0, llm_mean_s=None, llm_max_s=None)
+    assert 'class="alert"' not in html

@@ -282,9 +282,18 @@ def test_closed_market_skips_without_archiving(caplog):
     # review P7.01: nel weekend ogni candela diventava un ciclo in errore con traceback, 6 simboli ogni 15 minuti
     caplog.set_level("INFO")
     ports = _ports()
-    report = run_once("EURUSD", CLOSE + timedelta(hours=2), ports, _cfg())  # ultima barra di 2 ore prima
+    saturday = datetime(2026, 3, 7, 12, 0, tzinfo=timezone.utc)
+    report = run_once("EURUSD", saturday, ports, _cfg())
     assert report.status == "skipped" and ports.store.cycles == {} and ports.technical.calls == []
     assert any("mercato chiuso" in m for m in _messages(caplog))
+
+
+def test_stale_bars_while_market_is_open_are_an_archived_error():
+    # T-017: a mercato aperto barre vecchie di ore venivano scartate come "mercato chiuso", senza traccia
+    ports = _ports()
+    report = run_once("EURUSD", CLOSE + timedelta(hours=2), ports, _cfg())  # giorno feriale, barra di 2 ore prima
+    assert report.status == "error" and "non ancora disponibile" in report.error
+    assert ports.store.finished[1]["status"] == "error" and ports.technical.calls == []
 
 
 def test_weekend_skips_even_when_market_data_cannot_be_read():
@@ -298,16 +307,10 @@ def test_weekend_skips_even_when_market_data_cannot_be_read():
 def test_weekend_boundary_is_judged_on_the_candle_opening():
     # T-016: la candela che chiude venerdì alle 17:00 di New York è valida; quella che "chiude" domenica alle
     # 17:00 è tutta a mercato chiuso. Conta l'apertura della candela, non la chiusura.
-    from app.run_once import _market_closed
-
-    class Fresh:
-        def __init__(self, close):
-            self.close = close
-
-        def closed_bars(self, symbol, timeframe, count):
-            return _bars(_trend(1, 0.0, 1.10), 15, self.close - timedelta(minutes=15))
     for close, closed in ((datetime(2026, 12, 4, 22, 0, tzinfo=timezone.utc), False),
                           (datetime(2026, 12, 4, 22, 15, tzinfo=timezone.utc), True),
                           (datetime(2026, 12, 6, 22, 0, tzinfo=timezone.utc), True),
                           (datetime(2026, 12, 6, 22, 15, tzinfo=timezone.utc), False)):
-        assert _market_closed("EURUSD", close, _ports(market=Fresh(close)), _cfg()) is closed, close
+        ports = _ports()  # a mercato aperto il ciclo si apre (qui in errore: le barre sono di marzo), chiuso si salta
+        assert (run_once("EURUSD", close, ports, _cfg()).status == "skipped") is closed, close
+        assert (ports.store.cycles == {}) is closed, close

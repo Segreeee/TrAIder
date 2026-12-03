@@ -5,7 +5,7 @@ import pytest
 
 from adapters.sqlite_store import SqliteStore
 from domain.types import Candidate, Direction
-from ports import CandidateRecord, Fill, Outcome
+from ports import CandidateRecord, Fill, LlmResult, Outcome
 from report.viewmodel import load_archive, viewmodel
 
 T0 = datetime(2026, 12, 1, 9, 0, tzinfo=timezone.utc)
@@ -110,3 +110,32 @@ def test_dashboard_counts_only_cycles_after_preregistration(tmp_path):
     vm = viewmodel(load_archive(path), production_variant="v7-completo")
     assert vm["coverage"]["cycles_done"] == 1 and [s["symbol"] for s in vm["signals"]] == ["GBPUSD"]
     assert PREREG_START.isoformat() == "2026-11-23T22:00:00+00:00"  # E3: primo ciclo dopo il commit f6ddcb1
+
+
+def _llm_call(store, symbol, close, latency_ms, role="tecnico"):
+    cycle = store.begin_cycle(symbol, close)
+    store.record_llm_call(cycle, role, LlmResult(None, "", "m", "d", "v", latency_ms, 0, 0, 1, False))
+    store.finish_cycle(cycle, "done", input_json="{}", config_hash="h1")
+
+
+def test_health_last_24h_hand_computed(db):
+    # T-017: finestra (30/11 13:05, 1/12 13:05] -> 96 candele aperte × 3 simboli = 288 cicli attesi
+    store = SqliteStore(str(db))
+    _llm_call(store, "GBPUSD", T0, 20_000)
+    _llm_call(store, "USDJPY", T0, 100_000, "macro")
+    _llm_call(store, "USDJPY", T0 + H, 999_000, "giudice")     # il giudice non è nel ciclo
+    _llm_call(store, "USDJPY", T0 - 26 * H, 500_000)           # fuori dalla finestra
+    store.close()
+    h = viewmodel(load_archive(db), now=T0 + timedelta(hours=4, minutes=5))["health"]
+    assert (h["expected"], h["done"]) == (288, 7)  # 4 della fixture + 3 nella finestra
+    assert h["llm_calls"] == 2 and h["llm_mean_s"] == pytest.approx(60) and h["llm_max_s"] == pytest.approx(100)
+
+
+def test_health_counts_only_open_market_candles(db):
+    sunday = datetime(2026, 12, 6, 22, 30, tzinfo=timezone.utc)  # riaperto da 30 minuti: 2 candele × 3 simboli
+    h = viewmodel(load_archive(db), now=sunday)["health"]
+    assert (h["expected"], h["done"], h["llm_calls"], h["llm_mean_s"]) == (6, 0, 0, None)
+
+
+def test_no_health_without_now(db):
+    assert viewmodel(load_archive(db))["health"] is None

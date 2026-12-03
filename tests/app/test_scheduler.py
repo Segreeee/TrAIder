@@ -309,3 +309,9 @@ def test_resolution_runs_after_the_last_friday_candle(monkeypatch):
         compose.make_cycle(cfg, ports=SimpleNamespace(store=None, market=None, broker=None), code_version="x",
                            clock=lambda c=close: c + timedelta(minutes=6))(close)
     assert seen == [friday]  # venerdì sì (anche a ciclo lento), domenica alla riapertura no
+
+
+def test_llm_adapters_report_slow_calls_with_gpu_usage(tmp_path):
+    from adapters.gpu_probe import log_gpu_usage  # T-017
+    ports = _build(tmp_path)
+    assert ports.technical._on_slow is log_gpu_usage and ports.macro._on_slow is log_gpu_usage
